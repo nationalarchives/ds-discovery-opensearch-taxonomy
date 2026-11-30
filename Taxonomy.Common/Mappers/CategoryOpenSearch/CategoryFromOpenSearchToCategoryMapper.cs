@@ -1,8 +1,5 @@
 ﻿using NationalArchives.Taxonomy.Common.BusinessObjects;
 using NationalArchives.Taxonomy.Common.DataObjects.OpenSearch;
-using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace NationalArchives.Taxonomy.Common.Mappers
 {
@@ -10,7 +7,15 @@ namespace NationalArchives.Taxonomy.Common.Mappers
     {
         public Category MapFrom(CategoryFromOpenSearch input)
         {
-            throw new NotImplementedException();
+            var result = new Category()
+            {
+                 Id = input.ID,
+                 Title = input.title,
+                 Query = input.query_text,
+                 Score = input.SC
+            };
+
+            return result;
         }
     }
 }

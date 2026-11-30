@@ -1,6 +1,4 @@
-﻿using AutoMapper;
-
-namespace NationalArchives.Taxonomy.Common.Domain.Repository.OpenSearch
+﻿namespace NationalArchives.Taxonomy.Common.Domain.Repository.OpenSearch
 {
     public class AbstractOpenSearchRespository<T> where T : class
     {

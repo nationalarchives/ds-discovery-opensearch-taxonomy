@@ -1,10 +1,7 @@
-﻿using AutoMapper;
-using NationalArchives.Taxonomy.Common.DataObjects.OpenSearch;
+﻿using NationalArchives.Taxonomy.Common.DataObjects.OpenSearch;
 using NationalArchives.Taxonomy.Common.Domain;
 using NationalArchives.Taxonomy.Common.Mappers;
 using OpenSearch.Client;
-
-//using Nest;
 using System.Collections.Generic;
 
 namespace NationalArchives.Taxonomy.Common.Helpers
