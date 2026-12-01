@@ -17,6 +17,8 @@ namespace NationalArchives.Taxonomy.Common.Domain.Repository.OpenSearch
         private static IList<Category> _categories;
         private readonly IMapper<CategoryFromOpenSearch, Category> _categoryMapper;
 
+        public event EventHandler<EventArgs> CategoriesRefreshed;
+
         public OpenSearchCategoryRepository(IConnectOpenSearch<CategoryFromOpenSearch> openSearchConnection, IMapper<CategoryFromOpenSearch, Category> categoryMapper) : base(openSearchConnection)
         {
             _categoryMapper = categoryMapper;
