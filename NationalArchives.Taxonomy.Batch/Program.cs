@@ -112,7 +112,7 @@ namespace NationalArchives.Taxonomy.Batch
             services.AddSingleton(typeof(ILogger<Program>), typeof(Logger<Program>));
 
             services.AddSingleton(typeof(ILogger<Analyzer>), typeof(Logger<Analyzer>));
-            services.AddSingleton(typeof(ILogger<ICategoriserRepository>), typeof(Logger<InMemoryCategoriserRepository>));
+            services.AddSingleton(typeof(ILogger<ICategoriser>), typeof(Logger<InMemoryCategoriser>));
 
             //IMapper<OpenSearchRecordAssetView, InformationAssetView>
             services.AddTransient(typeof(IMapper<OpenSearchRecordAssetView, InformationAssetView>), typeof(OpenSearchRecordAssetViewToInformationAssetViewMapper));
