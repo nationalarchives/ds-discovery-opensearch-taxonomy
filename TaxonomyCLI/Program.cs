@@ -93,9 +93,6 @@ namespace NationalArchives.Taxonomy.CLI
         {
             var services = new ServiceCollection();
 
-            //string autoMapperLicenseKey = config.GetValue<string>("AutoMapperLicenseKey");
-            //services.AddAutoMapper(cfg => { cfg.AddMaps(new[] { "NationalArchives.Taxonomy.Common" }); cfg.LicenseKey = autoMapperLicenseKey; });
-
             services.AddSingleton<ILoggerFactory, LoggerFactory>();
             services.AddSingleton(typeof(ILogger<Analyzer>), typeof(Logger<Analyzer>));
 

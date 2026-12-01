@@ -9,12 +9,12 @@ using Lucene.Net.Search;
 using Lucene.Net.Util;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using el = NationalArchives.Taxonomy.Common.Domain.Repository.OpenSearch;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.RegularExpressions;
+using el = NationalArchives.Taxonomy.Common.Domain.Repository.OpenSearch;
 using lnu = Lucene.Net.Util;
 
 namespace NationalArchives.Taxonomy.Common.Domain.Repository.Lucene
