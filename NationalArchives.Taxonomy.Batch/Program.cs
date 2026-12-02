@@ -1,5 +1,4 @@
-﻿using AutoMapper;
-using Lucene.Net.Analysis;
+﻿using Lucene.Net.Analysis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -11,12 +10,15 @@ using NationalArchives.Taxonomy.Batch.FullReindex.Producers;
 using NationalArchives.Taxonomy.Batch.FullReindex.Queues;
 using NationalArchives.Taxonomy.Batch.Service;
 using NationalArchives.Taxonomy.Common.BusinessObjects;
+using NationalArchives.Taxonomy.Common.DataObjects.Mongo;
 using NationalArchives.Taxonomy.Common.DataObjects.OpenSearch;
+using NationalArchives.Taxonomy.Common.Domain;
 using NationalArchives.Taxonomy.Common.Domain.Queue;
 using NationalArchives.Taxonomy.Common.Domain.Repository.Common;
 using NationalArchives.Taxonomy.Common.Domain.Repository.Lucene;
 using NationalArchives.Taxonomy.Common.Domain.Repository.Mongo;
 using NationalArchives.Taxonomy.Common.Domain.Repository.OpenSearch;
+using NationalArchives.Taxonomy.Common.Mappers;
 using NationalArchives.Taxonomy.Common.Service;
 using NLog.Extensions.Logging;
 using System;
@@ -106,14 +108,20 @@ namespace NationalArchives.Taxonomy.Batch
 
             CategorisationParams categorisationParams = config.GetSection(categorisationParamsConfigSource).Get<CategorisationParams>();
 
-            string autoMapperLicenseKey = config.GetValue<string>("AutoMapperLicenseKey");
-            services.AddAutoMapper(cfg => { cfg.AddMaps(new[] { "NationalArchives.Taxonomy.Common" }); cfg.LicenseKey = autoMapperLicenseKey; });
-
             services.AddSingleton<ILoggerFactory, LoggerFactory>();
             services.AddSingleton(typeof(ILogger<Program>), typeof(Logger<Program>));
 
             services.AddSingleton(typeof(ILogger<Analyzer>), typeof(Logger<Analyzer>));
-            services.AddSingleton(typeof(ILogger<ICategoriserRepository>), typeof(Logger<InMemoryCategoriserRepository>));
+            services.AddSingleton(typeof(ILogger<ICategoriser>), typeof(Logger<InMemoryCategoriser>));
+
+            //IMapper<OpenSearchRecordAssetView, InformationAssetView>
+            services.AddTransient(typeof(IMapper<OpenSearchRecordAssetView, InformationAssetView>), typeof(OpenSearchRecordAssetViewToInformationAssetViewMapper));
+            services.AddTransient(typeof(IMapper<InformationAssetView, OpenSearchRecordAssetView>), typeof(InformationAssetViewOpenSearchRecordAssetViewMapper));
+            services.AddTransient(typeof(IMapper<OpenSearchRecordAssetView, InformationAssetViewWithScore>), typeof(OpenSearchRecordAssetViewToInformationAssetViewWithScoreMapper));
+            services.AddTransient(typeof(IMapper<CategoryFromOpenSearch, Category>), typeof(CategoryFromOpenSearchToCategoryMapper));
+            services.AddTransient(typeof(IMapper<CategoryFromMongo, Category>), typeof(CategoryFromMongoToCategoryMapper));
+
+            services.AddSingleton(typeof(ILogger<ICategoriser>), typeof(Logger<InMemoryCategoriser>));
   
             DiscoveryOpenSearchConnectionParameters discoveryOpenSearchConnParams = config.GetSection("DiscoveryOpenSearchParams").Get<DiscoveryOpenSearchConnectionParameters>();
            
@@ -133,10 +141,15 @@ namespace NationalArchives.Taxonomy.Batch
             // IAView repo i.e. to fetch IAIDs for indexing, using category connection info.
             services.AddTransient<IIAViewRepository>((ctx) =>
             {
-                IMapper mapper = ctx.GetRequiredService<IMapper>();
-                IConnectOpenSearch<OpenSearchRecordAssetView> openSearchConnectionInfo = ctx.GetRequiredService<IConnectOpenSearch<OpenSearchRecordAssetView>>();
+                IMapper<OpenSearchRecordAssetView, InformationAssetView> osRecAssetViewToInfoAssetViewMapper = ctx.GetRequiredService<IMapper<OpenSearchRecordAssetView, InformationAssetView>>();
+                IMapper<InformationAssetView, OpenSearchRecordAssetView> infoAssetViewToOsRecAssetViewMapper = ctx.GetRequiredService<IMapper<InformationAssetView, OpenSearchRecordAssetView>>();
+                IMapper<OpenSearchRecordAssetView, InformationAssetViewWithScore> infoAssetViewToOsRecAssetViewScoreMapper = ctx.GetRequiredService<IMapper<OpenSearchRecordAssetView, InformationAssetViewWithScore>>();
+
+                IConnectOpenSearch <OpenSearchRecordAssetView> openSearchConnectionInfo = ctx.GetRequiredService<IConnectOpenSearch<OpenSearchRecordAssetView>>();
                 LuceneHelperTools luceneHelperTools = ctx.GetRequiredService<LuceneHelperTools>();
-                OpenSearchIAViewRepository iaRepo = new OpenSearchIAViewRepository(openSearchConnectionInfo, luceneHelperTools, mapper);
+                OpenSearchIAViewRepository iaRepo = new OpenSearchIAViewRepository(openSearchConnectionInfo, luceneHelperTools, osRecAssetViewToInfoAssetViewMapper, 
+                    infoAssetViewToOsRecAssetViewMapper, infoAssetViewToOsRecAssetViewScoreMapper);
+
                 return iaRepo;
             });
 
@@ -158,7 +171,7 @@ namespace NationalArchives.Taxonomy.Batch
                     // category list repo using category connection info.
                     services.AddTransient<ICategoryRepository, OpenSearchCategoryRepository>((ctx) =>
                     {
-                        IMapper mapper = ctx.GetRequiredService<IMapper>();
+                        IMapper<CategoryFromOpenSearch, Category> mapper = ctx.GetRequiredService<IMapper<CategoryFromOpenSearch, Category>>();
                         IConnectOpenSearch<CategoryFromOpenSearch> openSearchConnectionInfo = ctx.GetRequiredService<IConnectOpenSearch<CategoryFromOpenSearch>>();
                         OpenSearchCategoryRepository categoryRepo = new OpenSearchCategoryRepository(openSearchConnectionInfo, mapper);
                         return categoryRepo;
@@ -170,7 +183,7 @@ namespace NationalArchives.Taxonomy.Batch
                     //Mongo categories
                     services.AddSingleton<ICategoryRepository, MongoCategoryRepository>((ctx) =>
                     {
-                        IMapper mapper = ctx.GetRequiredService<IMapper>();
+                        IMapper<CategoryFromMongo, Category> mapper = ctx.GetRequiredService<IMapper<CategoryFromMongo, Category>>();
                         MongoConnectionParams categoryDataMongoConnParams = config.GetSection("CategoryMongoParams").Get<MongoConnectionParams>();
                         MongoCategoryRepository categoryRepo = new MongoCategoryRepository(categoryDataMongoConnParams, mapper);
                         return categoryRepo;
@@ -182,12 +195,12 @@ namespace NationalArchives.Taxonomy.Batch
             }
 
 
-            services.AddTransient<ICategoriserRepository>((ctx) =>
+            services.AddTransient<ICategoriser>((ctx) =>
             {
                 var analyser = ctx.GetRequiredService<Analyzer>();
                 var luceneHelperTools = ctx.GetRequiredService<LuceneHelperTools>();
-                var logger = ctx.GetRequiredService<ILogger<ICategoriserRepository>>();
-                InMemoryCategoriserRepository categoriserRepo = new InMemoryCategoriserRepository(iaViewIndexAnalyser: analyser, luceneHelperTools: luceneHelperTools, logger: logger, batchSize: categorisationParams.BatchSize);
+                var logger = ctx.GetRequiredService<ILogger<ICategoriser>>();
+                InMemoryCategoriser categoriserRepo = new InMemoryCategoriser(iaViewIndexAnalyser: analyser, luceneHelperTools: luceneHelperTools, logger: logger, batchSize: categorisationParams.BatchSize);
                 return categoriserRepo; 
             });
 
@@ -224,7 +237,7 @@ namespace NationalArchives.Taxonomy.Batch
             {
                 ICategoryRepository categeoryRepo = ctx.GetRequiredService<ICategoryRepository>(); // source repo for list of categories.
                 IIAViewRepository iaViewRepository = ctx.GetRequiredService<IIAViewRepository>();  // source repo for information assets.
-                ICategoriserRepository categoriserRepo = ctx.GetRequiredService<ICategoriserRepository>();
+                ICategoriser categoriserRepo = ctx.GetRequiredService<ICategoriser>();
                 IUpdateStagingQueueSender stagingQueueSender = ctx.GetRequiredService<IUpdateStagingQueueSender>();
                 
                 return new QueryBasedCategoriserService(iaViewRepository, categeoryRepo, categoriserRepo, stagingQueueSender);

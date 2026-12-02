@@ -1,12 +1,14 @@
-using AutoMapper;
 using Lucene.Net.Analysis;
 using Microsoft.OpenApi;
 using NationalArchives.Taxonomy.Common.BusinessObjects;
+using NationalArchives.Taxonomy.Common.DataObjects.Mongo;
 using NationalArchives.Taxonomy.Common.DataObjects.OpenSearch;
+using NationalArchives.Taxonomy.Common.Domain;
 using NationalArchives.Taxonomy.Common.Domain.Repository.Common;
 using NationalArchives.Taxonomy.Common.Domain.Repository.Lucene;
 using NationalArchives.Taxonomy.Common.Domain.Repository.Mongo;
 using NationalArchives.Taxonomy.Common.Domain.Repository.OpenSearch;
+using NationalArchives.Taxonomy.Common.Mappers;
 using NationalArchives.Taxonomy.Common.Service;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -14,11 +16,15 @@ var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
 
 // Add services to the container.
-string autoMapperLicenseKey = Environment.GetEnvironmentVariable("AutoMapperLicenseKey");
-builder.Services.AddAutoMapper(cfg => { cfg.AddMaps(new[] { "NationalArchives.Taxonomy.Common" }); cfg.LicenseKey = autoMapperLicenseKey; });
-
 builder.Services.AddSingleton(config.GetSection("DiscoveryOpenSearchParams").Get<DiscoveryOpenSearchConnectionParameters>());
-builder.Services.AddSingleton(typeof(ILogger<ICategoriserRepository>), typeof(Logger<InMemoryCategoriserRepository>));
+builder.Services.AddSingleton(typeof(ILogger<ICategoriser>), typeof(Logger<InMemoryCategoriser>));
+
+builder.Services.AddTransient(typeof(IMapper<CategoryFromOpenSearch, Category>), typeof(CategoryFromOpenSearchToCategoryMapper));
+builder.Services.AddTransient(typeof(IMapper<CategoryFromMongo, Category>), typeof(CategoryFromMongoToCategoryMapper));
+builder.Services.AddTransient(typeof(IMapper<OpenSearchRecordAssetView, InformationAssetView>), typeof(OpenSearchRecordAssetViewToInformationAssetViewMapper));
+builder.Services.AddTransient(typeof(IMapper<InformationAssetView, OpenSearchRecordAssetView>), typeof(InformationAssetViewOpenSearchRecordAssetViewMapper));
+builder.Services.AddTransient(typeof(IMapper<OpenSearchRecordAssetView, InformationAssetViewWithScore>), typeof(OpenSearchRecordAssetViewToInformationAssetViewWithScoreMapper));
+
 
 builder.Services.AddScoped<IConnectOpenSearch<OpenSearchRecordAssetView>>((ctx) =>
 {
@@ -44,7 +50,7 @@ switch (categorySource)
         // category list repo using category connection info.
         builder.Services.AddTransient<ICategoryRepository, OpenSearchCategoryRepository>((ctx) =>
         {
-            IMapper mapper = ctx.GetRequiredService<IMapper>();
+            IMapper<CategoryFromOpenSearch, Category> mapper = ctx.GetRequiredService<IMapper<CategoryFromOpenSearch, Category>>();
             IConnectOpenSearch<CategoryFromOpenSearch> elasticConnectionInfo = ctx.GetRequiredService<IConnectOpenSearch<CategoryFromOpenSearch>>();
             OpenSearchCategoryRepository categoryRepo = new OpenSearchCategoryRepository(elasticConnectionInfo, mapper);
             return categoryRepo;
@@ -56,7 +62,7 @@ switch (categorySource)
         //Mongo categories
         builder.Services.AddTransient<ICategoryRepository, MongoCategoryRepository>((ctx) =>
         {
-            IMapper mapper = ctx.GetRequiredService<IMapper>();
+            IMapper<CategoryFromMongo, Category> mapper = ctx.GetRequiredService<IMapper<CategoryFromMongo, Category>>();
             MongoConnectionParams categoryDataMongoConnParams = new MongoConnectionParams
             {
                 ConnectionString = Environment.GetEnvironmentVariable("CategoryMongo_ConnectionString"),
@@ -78,10 +84,15 @@ CategoriserLuceneParams categoriserLuceneParams = config.GetSection("Categoriser
 // and still inject via DI?
 builder.Services.AddTransient<IIAViewRepository>((ctx) =>
 {
-    IMapper mapper = ctx.GetRequiredService<IMapper>();
+    IMapper<OpenSearchRecordAssetView, InformationAssetView> osRecAssetViewToInfoAssetViewMapper = ctx.GetRequiredService<IMapper<OpenSearchRecordAssetView, InformationAssetView>>();
+    IMapper<InformationAssetView, OpenSearchRecordAssetView> infoAssetViewToOsRecAssetViewMapper = ctx.GetRequiredService<IMapper<InformationAssetView, OpenSearchRecordAssetView>>();
+    IMapper<OpenSearchRecordAssetView, InformationAssetViewWithScore> infoAssetViewToOsRecAssetViewScoreMapper = ctx.GetRequiredService<IMapper<OpenSearchRecordAssetView, InformationAssetViewWithScore>>();
+
     IConnectOpenSearch<OpenSearchRecordAssetView> elasticConnectionInfo = ctx.GetRequiredService<IConnectOpenSearch<OpenSearchRecordAssetView>>();
     LuceneHelperTools luceneHelperTools = ctx.GetRequiredService<LuceneHelperTools>();
-    OpenSearchIAViewRepository iaRepo = new OpenSearchIAViewRepository(elasticConnectionInfo, luceneHelperTools, mapper);
+    OpenSearchIAViewRepository iaRepo = new OpenSearchIAViewRepository(elasticConnectionInfo, luceneHelperTools, 
+        osRecAssetViewToInfoAssetViewMapper, infoAssetViewToOsRecAssetViewMapper, infoAssetViewToOsRecAssetViewScoreMapper);
+
     return iaRepo;
 });
 
@@ -94,12 +105,12 @@ builder.Services.AddTransient<IInformationAssetViewService>((ctx) =>
 
 LuceneHelperTools.ConfigureLuceneServices(categoriserLuceneParams, builder.Services);
 
-builder.Services.AddTransient<ICategoriserRepository>((ctx) =>
+builder.Services.AddTransient<ICategoriser>((ctx) =>
 {
     var analyser = ctx.GetRequiredService<Analyzer>();
     var luceneHelperTools = ctx.GetRequiredService<LuceneHelperTools>();
-    var logger = ctx.GetRequiredService<ILogger<ICategoriserRepository>>();
-    InMemoryCategoriserRepository categoriserRepo = new InMemoryCategoriserRepository(iaViewIndexAnalyser: analyser, luceneHelperTools: luceneHelperTools, logger: logger);
+    var logger = ctx.GetRequiredService<ILogger<ICategoriser>>();
+    InMemoryCategoriser categoriserRepo = new InMemoryCategoriser(iaViewIndexAnalyser: analyser, luceneHelperTools: luceneHelperTools, logger: logger);
     return categoriserRepo;
 });
 
@@ -107,7 +118,7 @@ builder.Services.AddTransient<ICategoriserService<CategorisationResult>>((ctx) =
 {
     ICategoryRepository categeoryRepo = ctx.GetRequiredService<ICategoryRepository>();
     IIAViewRepository iaViewRepository = ctx.GetRequiredService<IIAViewRepository>();
-    ICategoriserRepository categoriserRepository = ctx.GetRequiredService<ICategoriserRepository>();
+    ICategoriser categoriserRepository = ctx.GetRequiredService<ICategoriser>();
     return new QueryBasedCategoriserService(iaViewRepository: iaViewRepository, categoryRepository: categeoryRepo, categoriserRepository: categoriserRepository);
 });
 
